@@ -1,0 +1,18 @@
+# секреты и локальные данные
+config.json
+*.token
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+*.AppImage
+
+# кэши и артефакты
+.cache/
+*.png
+*.jpg
+*.jpeg
+!docs/screenshots/*.png

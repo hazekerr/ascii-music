@@ -1,0 +1,28 @@
+{
+  "yandex_token": "ВСТАВЬТЕ_ТОКЕН_ИЛИ_ОСТАВЬТЕ_ПУСТЫМ",
+  "yandex_uid": "",
+  "soundcloud_client_id": "",
+  "volume": 80,
+  "shuffle": false,
+  "repeat": 0,
+  "eq_preset": "flat",
+  "tray_enabled": true,
+  "search_type_default": "track",
+  "window_geometry": "",
+  "window_maximized": false,
+  "splitter_sizes": [
+    380,
+    760,
+    310
+  ],
+  "offline_cache": false,
+  "notifications_enabled": false,
+  "audio_sink": "",
+  "local_folders": [
+    "~/Music",
+    "~/Downloads"
+  ],
+  "search_history": [],
+  "playback_rate": 1.0,
+  "lyrics_offsets": {}
+}

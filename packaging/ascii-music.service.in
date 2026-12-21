@@ -1,0 +1,18 @@
+[Unit]
+Description=ASCII Music Player
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=@EXEC@
+Restart=on-failure
+RestartSec=2
+Environment=HOME=@HOME@
+Environment=XDG_RUNTIME_DIR=@XDG_RUNTIME_DIR@
+Environment=DBUS_SESSION_BUS_ADDRESS=@DBUS_SESSION_BUS_ADDRESS@
+Environment=DISPLAY=@DISPLAY@
+Environment=WAYLAND_DISPLAY=@WAYLAND_DISPLAY@
+Environment=XDG_SESSION_TYPE=@XDG_SESSION_TYPE@
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ASCII Music
+GenericName=Music Player
+Comment=Плеер с Яндекс Музыкой, SoundCloud, локальными файлами и текстами песен
+Exec=@EXEC@
+Icon=ascii-music
+Terminal=false
+Categories=AudioVideo;Audio;Player;Qt;
+StartupNotify=true
+StartupWMClass=ascii-music
