@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QFileDialog, QMessageBox, QSizePolicy, QStyle, QSpacerItem, QComboBox,
     QStyledItemDelegate, QStyleOptionViewItem, QGraphicsOpacityEffect, QMenu, QInputDialog,
     QSystemTrayIcon, QDialog, QSplitter, QAbstractItemView, QStackedWidget,
-    QScrollArea, QCheckBox, QGridLayout, QGraphicsDropShadowEffect, QCompleter,
+    QScrollArea, QCheckBox, QGridLayout, QGraphicsDropShadowEffect, QCompleter, QListView,
 )
 
 try:
@@ -2434,6 +2434,8 @@ QListWidget#FolderList { background: $darker; border: 1px solid $line; border-ra
 QListWidget#FolderList::item { padding: 5px 10px; border-radius: 7px; margin: 1px 0; }
 QListWidget#FolderList::item:hover { background: $light; color: $bright; }
 QListWidget#FolderList::item:selected { background: $sel_bg; color: $accent; }
+QListWidget#StationGrid { background: transparent; border: none; padding: 0; outline: 0; }
+QListWidget#StationGrid::item { background: transparent; border: none; padding: 0; margin: 0; }
 QPushButton#IconButton { background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 4px; }
 QPushButton#IconButton:hover { background: $hover_bg; border-color: $accent; }
 QPushButton#NavButton { background: transparent; color: $muted; border: 1px solid transparent; border-radius: 11px; padding: 8px 22px; font-weight: bold; font-size: 13px; }
@@ -2792,7 +2794,7 @@ class GlowSeekBar(QSlider):
         self.playing = False
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
-        self._anim.start(50)
+        self._anim.start(100)
 
     def set_playing(self, playing):
         self.playing = bool(playing)
@@ -2869,9 +2871,9 @@ class GlowSeekBar(QSlider):
         b2 = QColor(cyan); b2.setAlpha(26 if self.playing else (12 if active else 0))
         bed.setColorAt(0.0, b0); bed.setColorAt(0.5, b1); bed.setColorAt(1.0, b2)
         qp.fillRect(QRectF(x0, mid - 12, x1 - x0, 24), bed)
-        n = max(40, int((x1 - x0) // 4.6))
+        n = max(32, int((x1 - x0) // 10.0))
         step = (x1 - x0) / n
-        bw = max(1.6, step * 0.50)
+        bw = max(2.4, step * 0.54)
         sweep = ((self._phase * 0.030) % 1.0) if self.playing else None
         for i in range(n):
             t = i / max(1, n - 1)
@@ -2885,14 +2887,12 @@ class GlowSeekBar(QSlider):
             near_head = math.exp(-((t - frac) ** 2) / 0.0018)
             near_sweep = math.exp(-((t - sweep) ** 2) / 0.004) if sweep is not None else 0.0
             if played:
-                g = QLinearGradient(0, mid - bh / 2.0, 0, mid + bh / 2.0)
-                top_c = QColor(yellow if active else bright)
-                bot_c = QColor(accent)
-                g.setColorAt(0.0, top_c); g.setColorAt(0.55, cyan); g.setColorAt(1.0, bot_c)
-                glow_c = QColor(accent); glow_c.setAlpha(38 if not active else 56)
+                hot = _mix(accent, yellow if active else bright, 0.30 + 0.35 * max(0.0, min(1.0, amp)))
+                hot.setAlpha(245)
+                glow_c = QColor(accent); glow_c.setAlpha(34 if not active else 50)
                 qp.setPen(Qt.PenStyle.NoPen); qp.setBrush(glow_c)
                 qp.drawRoundedRect(QRectF(bx - 0.9, mid - bh / 2.0 - 1.6, bw + 1.8, bh + 3.2), (bw + 1.8) / 2.0, (bw + 1.8) / 2.0)
-                qp.setBrush(QBrush(g))
+                qp.setBrush(hot)
             else:
                 base = _mix(QColor(p["muted"]), QColor(p["fg"]), 0.30)
                 tint = max(near_head * 0.85, near_sweep * 0.95)
@@ -2956,13 +2956,9 @@ class MiniCover(QWidget):
         self._timer.start(50)
 
     def _tick(self):
-        if not self.playing and self._fade >= 1.0:
+        if self._fade >= 1.0:
             return
         now = time.monotonic(); dt = min(0.1, now - self._last); self._last = now
-        if self.playing:
-            self.phase += dt * 2.4
-        else:
-            self.phase += dt * 0.6
         if self._fade < 1.0:
             self._fade = min(1.0, self._fade + dt / 0.3)
         self.update()
@@ -2993,10 +2989,6 @@ class MiniCover(QWidget):
         s = self._size
         rect = QRectF(2, 2, s - 4, s - 4)
         path = QPainterPath(); path.addRoundedRect(rect, 12, 12)
-        pulse = 0.5 + 0.5 * math.sin(self.phase)
-        glow = QColor(p["accent"]); glow.setAlpha(int((55 if self.playing else 20) + 30 * pulse))
-        qp.setPen(QPen(glow, 2.2)); qp.setBrush(Qt.BrushStyle.NoBrush)
-        qp.drawRoundedRect(rect.adjusted(-1.2, -1.2, 1.2, 1.2), 13, 13)
         qp.save(); qp.setClipPath(path)
         if self._pix is None or self._pix.isNull():
             g = QLinearGradient(rect.topLeft(), rect.bottomRight())
@@ -3020,7 +3012,8 @@ class MiniCover(QWidget):
                 draw_pix(self._pix, 1.0)
             qp.setOpacity(1.0)
         qp.restore()
-        qp.setPen(QPen(QColor(p["accent"]), 1.2)); qp.setBrush(Qt.BrushStyle.NoBrush)
+        bc = QColor(p["accent"]); bc.setAlpha(210 if self.playing else 120)
+        qp.setPen(QPen(bc, 1.2)); qp.setBrush(Qt.BrushStyle.NoBrush)
         qp.drawPath(path)
         qp.end()
 
@@ -3210,7 +3203,7 @@ class EqualizerBars(QWidget):
         self._last_spectrum = 0.0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(20)
+        self._timer.start(66)
 
     def _tick(self):
         import math, time as _time
@@ -3306,101 +3299,105 @@ class EqualizerBars(QWidget):
         yellow = QColor(p.get("yellow") or p["accent"])
         red = QColor(p.get("red") or p["accent"])
         bright = QColor(p["bright"])
-        bed = QLinearGradient(0, base_y - max_h, 0, base_y)
-        ba = QColor(accent); ba.setAlpha(34 if self.playing else 14)
-        bt = QColor(accent); bt.setAlpha(0)
-        bed.setColorAt(0.0, bt); bed.setColorAt(1.0, ba)
-        qp.fillRect(QRectF(x0 - 4, base_y - max_h, total_w + 8, max_h), bed)
+        qp.setPen(Qt.PenStyle.NoPen)
         for i in range(count):
             x = x0 + i * (bar_w + gap)
             if not self.playing:
                 env = 0.26 + 0.52 * abs(math.sin(i * 0.52 + 1.1) * 0.62 + math.sin(i * 1.17) * 0.30)
                 env *= 0.88 + 0.12 * math.sin(self.phase + i * 0.42)
                 bh = max(3.0, max_h * env * 0.66)
-                g = QLinearGradient(0, base_y - bh, 0, base_y)
-                top_c = QColor(yellow if i % 7 == 3 else cyan); top_c.setAlpha(150 if i % 7 == 3 else 105)
-                bot_c = QColor(accent); bot_c.setAlpha(125)
-                g.setColorAt(0.0, top_c); g.setColorAt(1.0, bot_c)
-                qp.setPen(Qt.PenStyle.NoPen); qp.setBrush(QBrush(g))
+                col = _mix(accent, cyan if i % 7 != 3 else yellow, 0.45)
+                col.setAlpha(115)
+                qp.setBrush(col)
                 qp.drawRoundedRect(QRectF(x, base_y - bh, bar_w, bh), 1.5, 1.5)
                 continue
             lvl = min(1.0, self.levels[i])
             bh = max(3.0, max_h * lvl)
             y = base_y - bh
-            shimmer = 0.80 + 0.20 * math.sin(self.phase * 2.3 - i * 0.55)
-            if lvl > 0.12:
-                gc = QColor(cyan if i % 3 == 0 else accent)
-                gc.setAlpha(int(30 + 55 * lvl * shimmer))
-                qp.setPen(Qt.PenStyle.NoPen); qp.setBrush(gc)
-                qp.drawRoundedRect(QRectF(x - 1.0, y - 1.5, bar_w + 2.0, bh + 2.5), 2.0, 2.0)
-            g = QLinearGradient(0, base_y, 0, y)
-            if lvl > 0.72:
-                top = QColor(bright); midc = QColor(yellow); bot = QColor(red if i % 4 == 0 else accent)
-            elif lvl > 0.38:
-                top = QColor(yellow); midc = QColor(cyan); bot = QColor(accent)
+            shimmer = 0.72 + 0.28 * math.sin(self.phase * 2.0 - i * 0.55)
+            if lvl > 0.35:
+                col = _mix(accent, cyan if i % 3 else red, 0.55 * lvl)
             else:
-                top = QColor(cyan); midc = QColor(accent); bot = QColor(accent)
-            top.setAlpha(int(200 + 45 * shimmer))
-            midc.setAlpha(225); bot.setAlpha(235)
-            g.setColorAt(0.0, top); g.setColorAt(0.55, midc); g.setColorAt(1.0, bot)
-            qp.setPen(Qt.PenStyle.NoPen); qp.setBrush(QBrush(g))
+                col = _mix(accent, cyan, 0.25 + 0.35 * lvl)
+            col = _mix(col, yellow if lvl > 0.7 else bright, 0.25 * shimmer * lvl)
+            col.setAlpha(int(170 + 70 * lvl))
+            qp.setBrush(col)
             qp.drawRoundedRect(QRectF(x, y, bar_w, bh), 1.4, 1.4)
             pk = self.peaks[i]
-            if pk > 0.08:
+            if pk > 0.1:
                 py = base_y - max(3.0, max_h * min(1.0, pk))
-                pg = QColor(bright); pg.setAlpha(215 if pk > lvl else 135)
-                qp.setPen(Qt.PenStyle.NoPen); qp.setBrush(pg)
-                qp.drawRoundedRect(QRectF(x - 0.5, max(0.5, py - 2.6), bar_w + 1.0, 2.0), 1.0, 1.0)
+                pc = QColor(bright); pc.setAlpha(200 if pk > lvl else 120)
+                qp.setBrush(pc)
+                qp.drawRoundedRect(QRectF(x, max(0.5, py - 2.2), bar_w, 1.6), 0.8, 0.8)
         qp.end()
 
 class GlowCard(QFrame):
-    """Card frame with the themed gradient surface plus a soft ambient accent glow."""
+    """Card frame with cached gradient surface, ambient accent glow and gradient border."""
     def __init__(self, palette, parent=None):
         super().__init__(parent)
         self.p = palette
         self._glow_color = None
+        self._bg_cache = None
+        self._bg_cache_size = (0, 0)
         self.setObjectName("Card")
 
     def set_palette(self, palette):
         self.p = palette
+        self._bg_cache = None
         self.update()
 
     def set_glow_color(self, color):
         self._glow_color = QColor(color) if color is not None else None
+        self._bg_cache = None
         self.update()
 
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        try:
-            w, h = max(1, self.width()), max(1, self.height())
-            qp = QPainter(self)
-            qp.setRenderHint(QPainter.RenderHint.Antialiasing)
-            clip = QPainterPath()
-            clip.addRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), 15, 15)
-            qp.setClipPath(clip)
-            base = QColor(self._glow_color) if self._glow_color is not None else QColor(self.p["accent"])
-            g = QRadialGradient(w * 0.16, h * 0.10, max(w, h) * 0.58)
-            c = QColor(base); c.setAlpha(42); g.setColorAt(0.0, c)
-            c0 = QColor(base); c0.setAlpha(0); g.setColorAt(1.0, c0)
-            qp.fillRect(self.rect(), QBrush(g))
-            y = QColor(self.p.get("yellow") or self.p["accent"]); y.setAlpha(18)
-            y0 = QColor(self.p.get("yellow") or self.p["accent"]); y0.setAlpha(0)
-            g2 = QRadialGradient(w * 0.90, h * 0.92, max(w, h) * 0.46)
-            g2.setColorAt(0.0, y); g2.setColorAt(1.0, y0)
-            qp.fillRect(self.rect(), QBrush(g2))
-            qp.setClipping(False)
-            border = QLinearGradient(1.5, 1.5, w - 1.5, h - 1.5)
-            bc = QColor(base); bc.setAlpha(85)
-            bm = QColor(base); bm.setAlpha(10)
-            by = QColor(self.p.get("yellow") or self.p["accent"]); by.setAlpha(55)
-            border.setColorAt(0.0, bc); border.setColorAt(0.45, bm); border.setColorAt(1.0, by)
-            qp.setBrush(Qt.BrushStyle.NoBrush)
-            qp.setPen(QPen(QBrush(border), 1.2))
-            qp.drawRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), 15, 15)
-            qp.end()
-        except Exception:
-            pass
+    def resizeEvent(self, event):
+        self._bg_cache = None
+        super().resizeEvent(event)
 
+    def _render_bg(self, w, h):
+        pm = QPixmap(max(1, w), max(1, h))
+        pm.fill(Qt.GlobalColor.transparent)
+        qp = QPainter(pm)
+        qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p = self.p
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(0.5, 0.5, max(1, w - 1), max(1, h - 1)), 15.5, 15.5)
+        base_grad = QLinearGradient(0, 0, w, h)
+        base_grad.setColorAt(0.0, QColor(p["dark"]))
+        base_grad.setColorAt(1.0, QColor(p["darker"]))
+        qp.fillPath(path, QBrush(base_grad))
+        qp.setClipPath(path)
+        base = QColor(self._glow_color) if self._glow_color is not None else QColor(p["accent"])
+        g = QRadialGradient(w * 0.16, h * 0.10, max(w, h) * 0.58)
+        c = QColor(base); c.setAlpha(42); g.setColorAt(0.0, c)
+        c0 = QColor(base); c0.setAlpha(0); g.setColorAt(1.0, c0)
+        qp.fillRect(QRectF(0, 0, w, h), QBrush(g))
+        y = QColor(p.get("yellow") or p["accent"]); y.setAlpha(18)
+        y0 = QColor(p.get("yellow") or p["accent"]); y0.setAlpha(0)
+        g2 = QRadialGradient(w * 0.90, h * 0.92, max(w, h) * 0.46)
+        g2.setColorAt(0.0, y); g2.setColorAt(1.0, y0)
+        qp.fillRect(QRectF(0, 0, w, h), QBrush(g2))
+        qp.setClipping(False)
+        border = QLinearGradient(1.5, 1.5, w - 1.5, h - 1.5)
+        bc = QColor(base); bc.setAlpha(85)
+        bm = QColor(base); bm.setAlpha(10)
+        by = QColor(p.get("yellow") or p["accent"]); by.setAlpha(55)
+        border.setColorAt(0.0, bc); border.setColorAt(0.45, bm); border.setColorAt(1.0, by)
+        qp.setBrush(Qt.BrushStyle.NoBrush)
+        qp.setPen(QPen(QBrush(border), 1.2))
+        qp.drawRoundedRect(QRectF(1.5, 1.5, max(1, w - 3), max(1, h - 3)), 15, 15)
+        qp.end()
+        return pm
+
+    def paintEvent(self, event):
+        w, h = max(1, self.width()), max(1, self.height())
+        if self._bg_cache is None or self._bg_cache_size != (w, h):
+            self._bg_cache = self._render_bg(w, h)
+            self._bg_cache_size = (w, h)
+        qp = QPainter(self)
+        qp.drawPixmap(0, 0, self._bg_cache)
+        qp.end()
 
 class LogoLabel(QLabel):
     """Gradient wordmark painted in the active theme."""
@@ -3471,13 +3468,15 @@ def cover_accent_color(pix, fallback_hex="#89b4fa"):
 
 
 class CoverLabel(QWidget):
-    """Cover art with animated glow ring and rotating accent arc."""
+    """Clean rounded cover art with crossfade, gloss and subtle playing shine."""
     def __init__(self, size=200, parent=None):
         super().__init__(parent)
         self._size = size
         self.setFixedSize(size, size)
         self._pix = None
         self._prev = None
+        self._pix_scaled = None
+        self._prev_scaled = None
         self._fade = 1.0
         self._placeholder = load_theme()
         self.phase = 0.0
@@ -3485,123 +3484,104 @@ class CoverLabel(QWidget):
         self._last = time.monotonic()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(33)
+        self._timer.start(66)
 
     def _tick(self):
         if not self.playing and self._fade >= 1.0:
             return
         now = time.monotonic(); dt = min(0.1, now - self._last); self._last = now
-        self.phase += (0.07 if self.playing else 0.018) * (dt / 0.04)
+        if self.playing:
+            self.phase += dt
         if self._fade < 1.0:
-            self._fade = min(1.0, self._fade + dt / 0.32)
+            self._fade = min(1.0, self._fade + dt / 0.28)
+            if self._fade >= 1.0:
+                self._prev = None
+                self._prev_scaled = None
         self.update()
 
     def set_playing(self, playing):
         self.playing = bool(playing)
+        self._last = time.monotonic()
         self.update()
 
     def set_theme(self, palette):
         self._placeholder = palette
         self.update()
 
-    def set_cover(self, pix, animate=True):
-        if pix is self._pix:
-            return
-        self._prev = self._pix if animate else None
-        self._pix = pix
-        self._fade = 0.0 if (animate and self._prev is not None and pix is not None) else 1.0
-        self.update()
-
-    def _draw_pix(self, qp, pix, rect, target):
-        scaled = pix.scaled(int(target), int(target), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+    def _scale_pix(self, pix):
+        if pix is None or pix.isNull():
+            return None
+        target = self._size - 12
+        scaled = pix.scaled(target, target, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                             Qt.TransformationMode.SmoothTransformation)
         x = max(0, (scaled.width() - target) // 2)
         y = max(0, (scaled.height() - target) // 2)
-        scaled = scaled.copy(x, y, int(target), int(target))
-        qp.drawPixmap(rect.topLeft(), scaled)
+        return scaled.copy(x, y, target, target)
+
+    def set_cover(self, pix, animate=True):
+        if pix is self._pix:
+            return
+        prev = self._pix if (animate and pix is not None and self._pix is not None and not self._pix.isNull()) else None
+        self._prev = prev
+        self._prev_scaled = self._pix_scaled if prev is not None else None
+        self._pix = pix
+        self._pix_scaled = self._scale_pix(pix)
+        self._fade = 0.0 if (prev is not None and self._pix_scaled is not None) else 1.0
+        if self._fade >= 1.0:
+            self._prev = None
+            self._prev_scaled = None
+        self.update()
 
     def paintEvent(self, event):
-        import math
         p = self._placeholder
         qp = QPainter(self)
         qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        qp.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         s = self._size
-        inset = 13
-        rect = QRectF(inset, inset, s - 2 * inset, s - 2 * inset)
-        cx, cy = s / 2.0, s / 2.0
-
-        # breathing outer glow
-        pulse = 0.5 + 0.5 * math.sin(self.phase * 1.5)
-        glow_alpha = int((28 if self.playing else 12) + (28 if self.playing else 8) * pulse)
-        for k, extra in enumerate((9, 5, 2)):
-            c = QColor(p["accent"])
-            c.setAlpha(max(0, int(glow_alpha * (0.55 - k * 0.12))))
-            qp.setPen(QPen(c, extra))
-            qp.setBrush(Qt.BrushStyle.NoBrush)
-            qp.drawRoundedRect(rect.adjusted(-5 - k * 2, -5 - k * 2, 5 + k * 2, 5 + k * 2), 22 + k * 2, 22 + k * 2)
-
-        # rotating arc around the cover
-        arc_color = QColor(p["accent"])
-        arc_color.setAlpha(165 if self.playing else 55)
-        qp.setPen(QPen(arc_color, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        arc_rect = QRectF(2.5, 2.5, s - 5, s - 5)
-        start_angle = int((self.phase * 48) % 360 * 16)
-        qp.drawArc(arc_rect, start_angle, int(76 * 16))
-        arc_color2 = QColor(p["bright"])
-        arc_color2.setAlpha(70 if self.playing else 20)
-        qp.setPen(QPen(arc_color2, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        qp.drawArc(arc_rect.adjusted(2.5, 2.5, -2.5, -2.5), -start_angle * 2, int(42 * 16))
-
-        # cover / placeholder
+        rect = QRectF(6, 6, s - 12, s - 12)
         path = QPainterPath()
         path.addRoundedRect(rect, 18, 18)
-        if self._pix is None or self._pix.isNull():
-            grad = QRadialGradient(cx, cy, s * 0.65)
+        if self._pix_scaled is None:
+            grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
             grad.setColorAt(0.0, QColor(p["selection"]))
             grad.setColorAt(1.0, QColor(p["darker"]))
             qp.fillPath(path, QBrush(grad))
+            qp.save()
             qp.setClipPath(path)
-            # pulsing music note
-            nc = QColor(p["accent"]); nc.setAlpha(int(165 + 70 * pulse))
-            qp.setPen(nc)
+            qp.setPen(QColor(p["accent"]))
             nf = QFont("JetBrains Mono", 54, QFont.Weight.Bold)
             qp.setFont(nf)
             qp.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "♫")
-            qp.setClipping(False)
-            qp.setPen(QPen(QColor(255, 255, 255, 24), 1))
-            qp.drawPath(path)
+            qp.restore()
         else:
-            target = rect.width()
             qp.save()
             qp.setClipPath(path)
-            if self._prev is not None and not self._prev.isNull() and self._fade < 1.0:
+            if self._prev_scaled is not None and self._fade < 1.0:
                 qp.setOpacity(1.0)
-                self._draw_pix(qp, self._prev, rect, target)
+                qp.drawPixmap(rect.topLeft(), self._prev_scaled)
                 qp.setOpacity(self._fade)
-                self._draw_pix(qp, self._pix, rect, target)
+                qp.drawPixmap(rect.topLeft(), self._pix_scaled)
                 qp.setOpacity(1.0)
             else:
-                self._draw_pix(qp, self._pix, rect, target)
-            # soft glossy top highlight
+                qp.drawPixmap(rect.topLeft(), self._pix_scaled)
             gloss = QLinearGradient(0, rect.top(), 0, rect.bottom())
-            gloss.setColorAt(0.0, QColor(255, 255, 255, 24))
-            gloss.setColorAt(0.28, QColor(255, 255, 255, 0))
+            gloss.setColorAt(0.0, QColor(255, 255, 255, 22))
+            gloss.setColorAt(0.26, QColor(255, 255, 255, 0))
             qp.fillRect(rect, gloss)
             if self.playing:
-                sweep = (self.phase * 0.085) % 1.6 - 0.3
+                sweep = (self.phase * 0.30) % 1.7 - 0.35
                 band_x = rect.left() + sweep * rect.width()
-                band_w = rect.width() * 0.24
+                band_w = rect.width() * 0.22
                 sg = QLinearGradient(band_x - band_w, rect.top(), band_x + band_w, rect.bottom())
                 sg.setColorAt(0.0, QColor(255, 255, 255, 0))
-                sg.setColorAt(0.5, QColor(255, 255, 255, 24))
+                sg.setColorAt(0.5, QColor(255, 255, 255, 18))
                 sg.setColorAt(1.0, QColor(255, 255, 255, 0))
                 qp.fillRect(rect, sg)
             qp.restore()
-            qp.setPen(QPen(QColor(p["accent"]), 1.5))
-            qp.setBrush(Qt.BrushStyle.NoBrush)
-            qp.drawPath(path)
+        qp.setPen(QPen(QColor(p["accent"]), 1.4))
+        qp.setBrush(Qt.BrushStyle.NoBrush)
+        qp.drawPath(path)
         qp.end()
-
 
 class LyricsView(QWidget):
     """Apple-Music-style lyrics: spring-smoothed scrolling, fluid line focus,
@@ -3646,7 +3626,7 @@ class LyricsView(QWidget):
         self._last = time.monotonic()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(16)
+        self._timer.start(33)
 
     def set_theme(self, palette):
         self.p = palette
@@ -3840,11 +3820,7 @@ class LyricsView(QWidget):
                 if abs(self._acts[i] - tv) > 0.004:
                     needs = True
                     break
-            if 0 <= self.active_idx < len(self._layout):
-                panel_target = min(max(140.0, self._layout[self.active_idx]["total_w"] + 64.0),
-                                   max(140.0, self.width() - 28.0))
-                if abs(panel_target - self.panel_w) > 0.4:
-                    needs = True
+
         elif self.mode == "plain" and abs(self._plain_target - self._plain_scroll) > 0.05:
             needs = True
         if not needs:
@@ -3871,14 +3847,6 @@ class LyricsView(QWidget):
                 if abs(tv - a) < 0.005:
                     a = tv
                 self._acts[i] = a
-            if panel_target is not None:
-                if self.panel_w <= 0:
-                    self.panel_w = panel_target
-                else:
-                    kp = 1.0 - math.exp(-dt * 11.0)
-                    self.panel_w += (panel_target - self.panel_w) * kp
-                    if abs(panel_target - self.panel_w) < 0.35:
-                        self.panel_w = panel_target
             target = self._target_scroll()
             # spring physics (sub-stepped for stability)
             steps = max(1, int(math.ceil(dt / 0.012)))
@@ -4064,73 +4032,50 @@ class LyricsView(QWidget):
             qp.setFont(font)
 
             # base line: smooth blend between dim (active) and normal (inactive) colors
-            if i < active_idx:
-                base = QColor(p["muted"])
-                base.setAlpha(int((92 + 64 * prox)))
+            if i == active_idx:
+                base = QColor(p["bright"])
+                base.setAlpha(240)
+                base_col = base
             else:
-                base = QColor(p["fg"])
-                base.setAlpha(int((128 + 100 * prox)))
-            dim = QColor(p["muted"])
-            dim.setAlpha(175)
-            base_col = _mix(dim, base, 1.0 - act)
+                if i < active_idx:
+                    base = QColor(p["muted"])
+                    base.setAlpha(int((92 + 64 * prox)))
+                else:
+                    base = QColor(p["fg"])
+                    base.setAlpha(int((128 + 100 * prox)))
+                dim = QColor(p["muted"])
+                dim.setAlpha(175)
+                base_col = _mix(dim, base, 1.0 - act)
             qp.setPen(base_col)
             qp.drawText(QPointF(line_x, baseline), L["text"])
 
             if act <= 0.01 or i != active_idx:
                 continue
 
-            # active line panel (glass capsule + soft glow)
+            # active line: clean bright text plus a thin underline progress rail (no box/halo)
             start = t
             next_t = self.lines[i + 1][0] if i + 1 < len(self.lines) else None
             est = max(1.7, min(8.5, len(L["text"]) * 0.044 + max(1, len(L["words"])) * 0.20))
             if next_t is not None and next_t > start:
                 est = min(est, max(0.75, (next_t - start) * 0.94))
             frac = _clamp((self.render_pos - start) / est)
-            pulse = 0.5 + 0.5 * math.sin(self.phase * 1.9)
-            panel_w = self.panel_w if self.panel_w > 0 else min(max(140.0, total_w + 64.0), max(140.0, w - 28.0))
-            panel_w = max(120.0, min(w - 24.0, panel_w))
-            panel_h = 58.0
-            panel = QRectF((w - panel_w) / 2.0, y_center - panel_h / 2.0, panel_w, panel_h)
-
-            # ambient halo behind the active line (cached sprite)
-            halo = self._get_halo_pix(w)
-            qp.save()
-            qp.setOpacity(max(0.0, min(1.6, act * (0.92 + 0.28 * pulse + 0.35 * self.active_flash))))
-            qp.drawPixmap(QPointF(w / 2.0 - halo.width() / 2.0, y_center - halo.height() / 2.0), halo)
-            qp.restore()
-
-            sel = QColor(p["selection"])
-            top_c = QColor(sel); top_c.setAlpha(int((44 + 14 * pulse + 16 * self.active_flash) * act))
-            bot_c = QColor(sel); bot_c.setAlpha(int((16 + 7 * pulse) * act))
-            grad = QLinearGradient(0, panel.top(), 0, panel.bottom())
-            grad.setColorAt(0.0, top_c)
-            grad.setColorAt(1.0, bot_c)
-            border = QColor(p["accent"])
-            border.setAlpha(int((40 + 18 * pulse + 26 * self.active_flash) * act))
-            qp.setBrush(QBrush(grad))
-            qp.setPen(QPen(border, 1.0))
-            qp.drawRoundedRect(panel, 16, 16)
-
-            # thin progress rail with soft glowing head
-            rail_x0 = panel.left() + 28.0
-            rail_x1 = panel.right() - 28.0
-            rail_y = panel.bottom() - 8.5
-            rail_track = QColor(p["muted"]); rail_track.setAlpha(int(52 * act))
+            rail_w = min(max(48.0, total_w * 0.82), max(48.0, w - 48.0))
+            rail_x0 = (w - rail_w) / 2.0
+            rail_x1 = rail_x0 + rail_w
+            rail_y = y_center + (ascent + descent) / 2.0 + 6.0
+            rail_track = QColor(p["muted"]); rail_track.setAlpha(int(46 * act))
             qp.setPen(Qt.PenStyle.NoPen)
             qp.setBrush(rail_track)
-            qp.drawRoundedRect(QRectF(rail_x0, rail_y, max(1.0, rail_x1 - rail_x0), 2.2), 1.1, 1.1)
+            qp.drawRoundedRect(QRectF(rail_x0, rail_y, max(1.0, rail_w), 2.0), 1.0, 1.0)
             if frac > 0.001:
-                fw = max(2.2, (rail_x1 - rail_x0) * frac)
+                fw = max(2.0, rail_w * frac)
                 rail_grad = QLinearGradient(rail_x0, 0, rail_x0 + fw, 0)
-                c_a = QColor(p["accent"]); c_a.setAlpha(int(238 * act))
-                c_y = QColor(p["yellow"]); c_y.setAlpha(int(238 * act))
+                c_a = QColor(p["accent"]); c_a.setAlpha(int(215 * act))
+                c_y = QColor(p["yellow"]); c_y.setAlpha(int(215 * act))
                 rail_grad.setColorAt(0.0, c_a)
                 rail_grad.setColorAt(1.0, c_y)
                 qp.setBrush(QBrush(rail_grad))
-                qp.drawRoundedRect(QRectF(rail_x0, rail_y, fw, 2.2), 1.1, 1.1)
-                head_c = QColor(p["bright"]); head_c.setAlpha(int(160 * act))
-                qp.setBrush(head_c)
-                qp.drawEllipse(QPointF(rail_x0 + fw, rail_y + 1.1), 2.0, 2.0)
+                qp.drawRoundedRect(QRectF(rail_x0, rail_y, fw, 2.0), 1.0, 1.0)
 
             # continuous karaoke sweep: cached highlighted line + one clipped blit
             cutoff = 0.0
@@ -4151,18 +4096,6 @@ class LyricsView(QWidget):
                 qp.drawPixmap(QPointF(line_x - 4.0, baseline - ascent - 4.0), bright_pix)
                 qp.restore()
 
-        # soft fade masks at top and bottom
-        top_grad = QLinearGradient(0, 0, 0, 82)
-        bg = QColor(p["dark"])
-        c0 = QColor(bg); c0.setAlpha(250)
-        c1 = QColor(bg); c1.setAlpha(0)
-        top_grad.setColorAt(0.0, c0)
-        top_grad.setColorAt(1.0, c1)
-        qp.fillRect(QRectF(0, 0, w, 82), top_grad)
-        bot_grad = QLinearGradient(0, h - 82, 0, h)
-        bot_grad.setColorAt(0.0, c1)
-        bot_grad.setColorAt(1.0, c0)
-        qp.fillRect(QRectF(0, h - 82, w, 82), bot_grad)
         qp.end()
 
     def _paint_loading(self, qp, w, h):
@@ -4477,6 +4410,157 @@ def tile_icon(kind, c1, c2, size=22, ui=True):
         return recolor_icon(kind, c1, c2, size=size, ui=ui)
 
 
+class StationTileDelegate(QStyledItemDelegate):
+    """Colorful rounded station tiles for the Volna page."""
+    def __init__(self, palette, parent=None):
+        super().__init__(parent)
+        self.p = palette
+        t = palette
+        acc = t.get("accent", "#89b4fa")
+        cy = t.get("cyan") or acc
+        mg = t.get("magenta") or t.get("red") or acc
+        gr = t.get("green") or cy
+        ye = t.get("yellow") or acc
+        orn = t.get("orange") or ye
+        rd = t.get("red") or mg
+        bl = t.get("blue") or acc
+        self.pairs = [(acc, mg), (cy, bl), (mg, ye), (gr, cy), (ye, orn), (rd, mg), (orn, ye), (bl, cy)]
+
+    def _pair(self, seed):
+        try:
+            h = hashlib.md5(str(seed or "").encode("utf-8")).digest()
+            return self.pairs[h[0] % len(self.pairs)]
+        except Exception:
+            return self.pairs[0]
+
+    def paint(self, painter, option, index):
+        st = index.data(Qt.ItemDataRole.UserRole + 1) or {}
+        tr = index.data(Qt.ItemDataRole.UserRole) or {}
+        if not isinstance(st, dict):
+            st = {}
+        if not isinstance(tr, dict):
+            tr = {}
+        seed = st.get("seed") or tr.get("id") or ""
+        name = st.get("name") or tr.get("title") or seed
+        cat = str(tr.get("artist") or "").replace("Волна · ", "")
+        c1, c2 = self._pair(seed)
+        p = self.p
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        r = QRectF(option.rect).adjusted(4, 4, -4, -4)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        path = QPainterPath()
+        path.addRoundedRect(r, 14, 14)
+        bg = QLinearGradient(r.topLeft(), r.bottomRight())
+        bg.setColorAt(0.0, QColor(p["dark"]))
+        bg.setColorAt(1.0, QColor(p["darker"]))
+        painter.fillPath(path, QBrush(bg))
+        painter.save()
+        painter.setClipPath(path)
+        wash = QLinearGradient(r.topLeft(), r.bottomRight())
+        w1 = QColor(c1); w1.setAlpha(96 if (hovered or selected) else 68)
+        w2 = QColor(c2); w2.setAlpha(56 if (hovered or selected) else 32)
+        w3 = QColor(p["darker"]); w3.setAlpha(0)
+        wash.setColorAt(0.0, w1); wash.setColorAt(0.55, w2); wash.setColorAt(1.0, w3)
+        painter.fillRect(r, wash)
+        orb = QRadialGradient(r.right() - 24, r.top() + 8, r.height() * 1.05)
+        oc = QColor(c2); oc.setAlpha(74 if (hovered or selected) else 48)
+        o0 = QColor(c2); o0.setAlpha(0)
+        orb.setColorAt(0.0, oc); orb.setColorAt(1.0, o0)
+        painter.fillRect(r, orb)
+        icon_r = QRectF(r.left() + 12, r.top() + (r.height() - 44) / 2.0, 44, 44)
+        ig = QLinearGradient(icon_r.topLeft(), icon_r.bottomRight())
+        ig.setColorAt(0.0, QColor(c1).lighter(118)); ig.setColorAt(1.0, QColor(c2))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(ig))
+        painter.drawRoundedRect(icon_r, 12, 12)
+        painter.setPen(QColor(255, 255, 255, 235))
+        f = QFont("Noto Sans"); f.setPixelSize(21); f.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(f)
+        painter.drawText(icon_r, Qt.AlignmentFlag.AlignCenter, "♪")
+        tx = icon_r.right() + 12
+        tw = max(24, int(r.right() - tx - 34))
+        ft = QFont("Noto Sans"); ft.setPixelSize(14); ft.setWeight(QFont.Weight.DemiBold)
+        fmt = QFontMetrics(ft)
+        painter.setFont(ft); painter.setPen(QColor(p["bright"]))
+        painter.drawText(QRectF(tx, r.top() + 17, tw, 22),
+                         int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                         fmt.elidedText(str(name), Qt.TextElideMode.ElideRight, tw))
+        fs = QFont("Noto Sans"); fs.setPixelSize(11)
+        fms = QFontMetrics(fs)
+        painter.setFont(fs)
+        sc = QColor(c1).lighter(135); sc.setAlpha(215); painter.setPen(sc)
+        painter.drawText(QRectF(tx, r.top() + 41, tw, 18),
+                         int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                         fms.elidedText(cat, Qt.TextElideMode.ElideRight, tw))
+        # tiny decorative bars bottom-right
+        bx = r.right() - 26
+        by = r.bottom() - 15
+        for k in range(3):
+            bh = 6 + 4 * ((int(hashlib.md5((str(seed) + str(k)).encode()).hexdigest()[:2], 16)) % 3)
+            bc = QColor(c2 if k % 2 else c1); bc.setAlpha(205)
+            painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(bc)
+            painter.drawRoundedRect(QRectF(bx + k * 6, by + 12 - bh, 4, bh), 2, 2)
+        painter.restore()
+        border = QColor(p["accent"]) if selected else QColor(c1)
+        border.setAlpha(235 if selected else (185 if hovered else 80))
+        painter.setPen(QPen(border, 2.0 if selected else 1.2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        return QSize(238, 96)
+
+
+class WaveGraph(QWidget):
+    """Small colorful animated wave visual for the Volna page."""
+    def __init__(self, palette, parent=None):
+        super().__init__(parent)
+        self.p = palette
+        self.phase = 0.0
+        self.setFixedSize(250, 54)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start(110)
+
+    def _tick(self):
+        if not self.isVisible():
+            return
+        self.phase += 0.22
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.isVisible():
+            return
+        import math
+        p = self.p
+        qp = QPainter(self)
+        qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        accent = QColor(p["accent"]); cyan = QColor(p.get("cyan") or p["accent"])
+        magenta = QColor(p.get("magenta") or p.get("red") or p["accent"])
+        yellow = QColor(p.get("yellow") or p["accent"])
+        cols = (accent, cyan, magenta, yellow, accent, cyan)
+        n = 26
+        step = w / float(n)
+        bw = max(3.0, step * 0.48)
+        base = h - 4.0
+        for i in range(n):
+            t = i / float(max(1, n - 1))
+            env = 0.30 + 0.55 * abs(math.sin(t * math.pi))
+            wave = 0.45 + 0.35 * math.sin(self.phase + i * 0.62) * math.cos(self.phase * 0.6 + i * 0.21)
+            bh = max(4.0, (h - 10.0) * env * wave)
+            x = i * step + (step - bw) / 2.0
+            c = QColor(cols[i % len(cols)])
+            c.setAlpha(190)
+            qp.setPen(Qt.PenStyle.NoPen); qp.setBrush(c)
+            qp.drawRoundedRect(QRectF(x, base - bh, bw, bh), bw / 2.0, bw / 2.0)
+        qp.end()
+
+
 class MusicWindow(QMainWindow):
     audioCacheUpdated = pyqtSignal()
 
@@ -4583,7 +4667,7 @@ class MusicWindow(QMainWindow):
                 QTimer.singleShot(500, self._refresh_liked_ids_async)
         self.anim_timer = QTimer(self)
         self.anim_timer.timeout.connect(self._tick_row_views)
-        self.anim_timer.start(50)
+        self.anim_timer.start(66)
         QTimer.singleShot(200, self._poll_bus_tick)
 
     # ---------- player ----------
@@ -4711,7 +4795,6 @@ class MusicWindow(QMainWindow):
                             view.viewport().update(rect)
                 except Exception:
                     pass
-        self._broadcast_state()
 
     def _poll_bus(self):
         if not self.player:
@@ -5654,20 +5737,8 @@ class MusicWindow(QMainWindow):
         self.play_btn = QPushButton(); self.play_btn.setObjectName("PlayButton"); self.play_btn.setFixedSize(54, 54)
         self.play_btn.setIcon(media_icon("play", self.theme["bg"], 28)); self.play_btn.setIconSize(QSize(28, 28))
         self.play_btn.setToolTip("Играть / пауза"); self.play_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus); self.play_btn.clicked.connect(self.toggle_play)
-        try:
-            pglow = QGraphicsDropShadowEffect(self.play_btn)
-            pglow.setBlurRadius(22); pglow.setOffset(0, 0)
-            gc = QColor(self.theme["accent"]); gc.setAlpha(150); pglow.setColor(gc)
-            self.play_btn.setGraphicsEffect(pglow)
-            pa = QPropertyAnimation(pglow, b"blurRadius", self)
-            pa.setDuration(1900); pa.setLoopCount(-1)
-            pa.setKeyValueAt(0.0, 15.0); pa.setKeyValueAt(0.5, 36.0); pa.setKeyValueAt(1.0, 15.0)
-            pa.setEasingCurve(QEasingCurve.Type.InOutSine)
-            self._play_glow = pglow
-            self._play_glow_anim = pa
-        except Exception:
-            self._play_glow = None
-            self._play_glow_anim = None
+        self._play_glow = None
+        self._play_glow_anim = None
         self.next_btn = QPushButton(); self.next_btn.setObjectName("TransportButton"); self.next_btn.setFixedSize(44, 44)
         self.next_btn.setIcon(self._grad_icon("next", 26, ui=False)); self.next_btn.setIconSize(QSize(26, 26))
         self.next_btn.setToolTip("Следующий трек"); self.next_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus); self.next_btn.clicked.connect(self.next_track)
@@ -8255,35 +8326,67 @@ class MusicWindow(QMainWindow):
         outer = QVBoxLayout(page); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(10)
         card = QFrame(); card.setObjectName("Card")
         cl = QVBoxLayout(card); cl.setContentsMargins(20, 16, 20, 16); cl.setSpacing(10)
+        head_row = QHBoxLayout(); head_row.setSpacing(12)
+        head_txt = QVBoxLayout(); head_txt.setSpacing(2)
         title = QLabel("Волна"); title.setObjectName("PageTitle")
         sub = QLabel("Моя волна и станции Яндекс Музыки: жанры, настроение, активность, эпохи")
         sub.setObjectName("Muted")
-        cl.addWidget(title); cl.addWidget(sub)
-        top = QHBoxLayout(); top.setSpacing(8)
-        b_wave = QPushButton("★ Моя волна"); b_wave.setObjectName("AccentButton")
+        head_txt.addWidget(title); head_txt.addWidget(sub)
+        head_row.addLayout(head_txt, 1)
+        self.radio_wave_graph = WaveGraph(self.theme)
+        head_row.addWidget(self.radio_wave_graph, 0, Qt.AlignmentFlag.AlignVCenter)
+        cl.addLayout(head_row)
+        hero = QHBoxLayout(); hero.setSpacing(10)
+        b_wave = QPushButton("★  Моя волна"); b_wave.setObjectName("AccentButton")
+        b_wave.setMinimumHeight(40); b_wave.setMinimumWidth(190)
         b_wave.clicked.connect(self._my_wave_from_radio)
-        top.addWidget(b_wave)
-        top.addSpacing(8)
-        self.radio_cat_combo = QComboBox()
+        hero.addWidget(b_wave)
+        hero_hint = QLabel("персональные рекомендации Яндекс Музыки")
+        hero_hint.setObjectName("Muted")
+        hero.addWidget(hero_hint); hero.addStretch(1)
+        cl.addLayout(hero)
+        cats = QHBoxLayout(); cats.setSpacing(6)
+        self.radio_cat = "Жанры"
+        self.radio_cat_buttons = []
         for g in ("Жанры", "Настроение", "Активность", "Эпоха", "Язык", "Личное", "Редакция"):
-            self.radio_cat_combo.addItem(g, g)
-        self.radio_cat_combo.currentIndexChanged.connect(lambda *_: self._fill_radio_list())
-        self.radio_cat_combo.setMinimumWidth(150)
-        top.addWidget(self.radio_cat_combo)
+            b = QPushButton(g); b.setObjectName("ChipButton")
+            b.setCheckable(True); b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setChecked(g == self.radio_cat)
+            b.clicked.connect(lambda checked=False, name=g: self._radio_cat_chosen(name))
+            cats.addWidget(b)
+            self.radio_cat_buttons.append(b)
+        cats.addStretch(1)
+        cl.addLayout(cats)
+        flt_row = QHBoxLayout(); flt_row.setSpacing(8)
         self.radio_filter = QLineEdit()
-        self.radio_filter.setPlaceholderText("Фильтр станций…")
+        self.radio_filter.setPlaceholderText("Поиск станции по названию или тегу…")
         self.radio_filter.setClearButtonEnabled(True)
+        self.radio_filter.addAction(self._grad_icon("search", 15), QLineEdit.ActionPosition.LeadingPosition)
         self.radio_filter.textChanged.connect(lambda *_: self._fill_radio_list())
-        top.addWidget(self.radio_filter, 1)
-        b_ref = QPushButton("Обновить")
+        flt_row.addWidget(self.radio_filter, 1)
+        b_ref = QPushButton("Обновить"); b_ref.setObjectName("SmallButton")
         b_ref.clicked.connect(lambda: self._load_radio_page(force=True))
-        top.addWidget(b_ref)
-        cl.addLayout(top)
+        flt_row.addWidget(b_ref)
         self.radio_count_label = QLabel(""); self.radio_count_label.setObjectName("Muted")
-        cl.addWidget(self.radio_count_label)
-        self.radio_list = QListWidget(); self._style_list(self.radio_list)
-        self.radio_list.setItemDelegate(TrackDelegate(self.theme, active_getter=lambda t: False, playing_getter=lambda: self.playing))
+        flt_row.addWidget(self.radio_count_label)
+        cl.addLayout(flt_row)
+        self.radio_list = QListWidget()
+        self.radio_list.setObjectName("StationGrid")
+        self.radio_list.setViewMode(QListView.ViewMode.IconMode)
+        self.radio_list.setFlow(QListView.Flow.LeftToRight)
+        self.radio_list.setWrapping(True)
+        self.radio_list.setResizeMode(QListView.ResizeMode.Adjust)
+        self.radio_list.setMovement(QListView.Movement.Static)
+        self.radio_list.setUniformItemSizes(True)
+        self.radio_list.setGridSize(QSize(246, 100))
+        self.radio_list.setSpacing(4)
+        self.radio_list.setMouseTracking(True)
+        self.radio_list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
+        self.radio_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.radio_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.radio_list.setItemDelegate(StationTileDelegate(self.theme, self.radio_list))
         self.radio_list.itemDoubleClicked.connect(lambda it: self._radio_play_item(it))
+        self.radio_list.itemClicked.connect(lambda it: None)
         self.radio_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.radio_list.customContextMenuRequested.connect(self._radio_list_menu)
         cl.addWidget(self.radio_list, 1)
@@ -8291,7 +8394,7 @@ class MusicWindow(QMainWindow):
         bplay = QPushButton("▶ Слушать станцию"); bplay.setObjectName("AccentButton")
         bplay.clicked.connect(lambda: self._radio_play_item(self.radio_list.currentItem()))
         rb.addWidget(bplay); rb.addStretch(1)
-        hint = QLabel("Выбери категорию или начни вводить название · двойной клик запускает станцию")
+        hint = QLabel("Выбери плитку и нажми «Слушать станцию» или двойной клик")
         hint.setObjectName("Muted")
         rb.addWidget(hint)
         cl.addLayout(rb)
@@ -8299,6 +8402,14 @@ class MusicWindow(QMainWindow):
         self.radio_groups = None
         self.radio_list._stations = []
         return page
+
+    def _radio_cat_chosen(self, name):
+        self.radio_cat = name
+        for b in getattr(self, "radio_cat_buttons", []):
+            b.blockSignals(True)
+            b.setChecked(b.text() == name)
+            b.blockSignals(False)
+        self._fill_radio_list()
 
     def _load_radio_page(self, force=False):
         if not hasattr(self, "radio_list"):
@@ -8324,11 +8435,15 @@ class MusicWindow(QMainWindow):
         self.radio_list.clear()
         self.radio_list._stations = []
         groups = self.radio_groups or {}
-        cat = self.radio_cat_combo.currentData() if hasattr(self, "radio_cat_combo") else "Жанры"
+        cat = getattr(self, "radio_cat", "Жанры")
         flt = (self.radio_filter.text() or "").strip().lower() if hasattr(self, "radio_filter") else ""
         items = list(groups.get(cat) or [])
         if flt:
-            items = [x for x in items if flt in (x.get("name") or "").lower() or flt in (x.get("seed") or "").lower()]
+            words = [w for w in flt.split() if w]
+            def matches(x):
+                hay = ((x.get("name") or "") + " " + (x.get("seed") or "")).lower()
+                return all(w in hay for w in words)
+            items = [x for x in items if matches(x)]
         self.radio_list._stations = items
         for st in items:
             tr = {
@@ -8339,11 +8454,10 @@ class MusicWindow(QMainWindow):
             it = QListWidgetItem(tr["title"])
             it.setData(Qt.ItemDataRole.UserRole, tr)
             it.setData(Qt.ItemDataRole.UserRole + 1, st)
-            it.setSizeHint(QSize(0, 62))
-            it.setToolTip(st.get("name") or st.get("seed"))
+            it.setSizeHint(QSize(238, 96))
+            it.setToolTip(f"{tr['title']} · {cat}")
             self.radio_list.addItem(it)
-            COVER_STORE.prefetch(tr.get("thumb"))
-        self.radio_count_label.setText(f"{cat}: {len(items)} станций")
+        self.radio_count_label.setText(f"{cat}: {len(items)} станций" if (groups.get(cat) or items) else "Станции не найдены")
         if items and not self.radio_list.currentItem():
             self.radio_list.setCurrentRow(0)
 
